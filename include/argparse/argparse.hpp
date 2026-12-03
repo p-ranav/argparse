@@ -156,32 +156,32 @@ template <typename T> std::string repr(T const &val) {
   }
 }
 
-namespace {
+template <typename T> inline constexpr bool standard_signed_integer = false;
+template <> inline constexpr bool standard_signed_integer<signed char> = true;
+template <> inline constexpr bool standard_signed_integer<short int> = true;
+template <> inline constexpr bool standard_signed_integer<int> = true;
+template <> inline constexpr bool standard_signed_integer<long int> = true;
+template <> inline constexpr bool standard_signed_integer<long long int> = true;
 
-template <typename T> constexpr bool standard_signed_integer = false;
-template <> constexpr bool standard_signed_integer<signed char> = true;
-template <> constexpr bool standard_signed_integer<short int> = true;
-template <> constexpr bool standard_signed_integer<int> = true;
-template <> constexpr bool standard_signed_integer<long int> = true;
-template <> constexpr bool standard_signed_integer<long long int> = true;
-
-template <typename T> constexpr bool standard_unsigned_integer = false;
-template <> constexpr bool standard_unsigned_integer<unsigned char> = true;
-template <> constexpr bool standard_unsigned_integer<unsigned short int> = true;
-template <> constexpr bool standard_unsigned_integer<unsigned int> = true;
-template <> constexpr bool standard_unsigned_integer<unsigned long int> = true;
+template <typename T> inline constexpr bool standard_unsigned_integer = false;
 template <>
-constexpr bool standard_unsigned_integer<unsigned long long int> = true;
+inline constexpr bool standard_unsigned_integer<unsigned char> = true;
+template <>
+inline constexpr bool standard_unsigned_integer<unsigned short int> = true;
+template <>
+inline constexpr bool standard_unsigned_integer<unsigned int> = true;
+template <>
+inline constexpr bool standard_unsigned_integer<unsigned long int> = true;
+template <>
+inline constexpr bool standard_unsigned_integer<unsigned long long int> = true;
 
-} // namespace
-
-constexpr int radix_2 = 2;
-constexpr int radix_8 = 8;
-constexpr int radix_10 = 10;
-constexpr int radix_16 = 16;
+inline constexpr int radix_2 = 2;
+inline constexpr int radix_8 = 8;
+inline constexpr int radix_10 = 10;
+inline constexpr int radix_16 = 16;
 
 template <typename T>
-constexpr bool standard_integer =
+inline constexpr bool standard_integer =
     standard_signed_integer<T> || standard_unsigned_integer<T>;
 
 template <class F, class Tuple, class Extra, std::size_t... I>
@@ -370,15 +370,11 @@ template <class T> struct parse_number<T> {
   }
 };
 
-namespace {
-
 template <class T> inline const auto generic_strtod = nullptr;
 template <> inline const auto generic_strtod<float> = ARGPARSE_CUSTOM_STRTOF;
 template <> inline const auto generic_strtod<double> = ARGPARSE_CUSTOM_STRTOD;
 template <>
 inline const auto generic_strtod<long double> = ARGPARSE_CUSTOM_STRTOLD;
-
-} // namespace
 
 template <class T> inline auto do_strtod(std::string const &s) -> T {
   if (isspace(static_cast<unsigned char>(s[0])) || s[0] == '+') {

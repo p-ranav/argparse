@@ -85,3 +85,11 @@ jobs:
       if: ${{ startsWith(matrix.os, 'windows') }}
       working-directory: test/build
       run: ./Debug/tests.exe
+
+    - name: Test C++20 module (GCC)
+      if: ${{ matrix.toolchain == 'ubuntu-latest-gcc' }}
+      working-directory: test/build
+      run: |
+        g++ -std=c++20 -fmodules-ts -I ../../include -x c++ -c ../../module/argparse.cppm -o argparse-module.o
+        g++ -std=c++20 -fmodules-ts ../test_module.cpp argparse-module.o -o module-test
+        ./module-test
