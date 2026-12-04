@@ -1022,7 +1022,8 @@ public:
   template <typename Iterator>
   Iterator consume(Iterator start, Iterator end,
                    std::string_view used_name = {}, bool dry_run = false,
-                   bool force_positional = false) {
+                   bool force_positional = false,
+                   bool first_value_attached = false) {
     if (!m_is_repeatable && m_is_used && !dry_run) {
       // Re-specifying a non-repeatable argument replaces its previous
       // value(s) instead of erroring, matching most CLI parsers' "last
@@ -1077,8 +1078,11 @@ public:
                                    num_args_max));
       }
       if (!m_accepts_optional_like_value && !force_positional) {
+        // A value attached with an assign char, as in "--name=-x", belongs to
+        // this argument even if it starts with a prefix char
         end = std::find_if(
-            start, end,
+            first_value_attached && start != end ? std::next(start) : start,
+            end,
             std::bind(is_optional, std::placeholders::_1, m_prefix_chars));
         dist = static_cast<std::size_t>(std::distance(start, end));
         if (dist < num_args_min) {
@@ -2345,9 +2349,12 @@ protected:
    * removed from the returned list. The returned index marks the position,
    * in the returned argument list, where forced-positional parsing begins.
    */
-  std::pair<std::vector<std::string>, std::optional<std::size_t>>
+  std::tuple<std::vector<std::string>, std::optional<std::size_t>,
+             std::set<std::size_t>>
   preprocess_arguments(const std::vector<std::string> &raw_arguments) const {
     std::vector<std::string> arguments{};
+    // Indices of the values that were split off an "--opt=value" argument
+    std::set<std::size_t> attached_values{};
     for (const auto &arg : raw_arguments) {
       
       const auto argument_starts_with_prefix_chars =
@@ -2395,6 +2402,7 @@ protected:
         if (m_argument_map.find(opt_name) != m_argument_map.end()) {
           // This is the name of an option! Split it into two parts
           arguments.push_back(std::move(opt_name));
+          attached_values.insert(arguments.size());
           arguments.push_back(arg.substr(assign_char_pos + 1));
           continue;
         }
@@ -2411,6 +2419,12 @@ protected:
     if (m_prefix_chars.find('-') != std::string::npos &&
         m_argument_map.find("--") == m_argument_map.end()) {
       auto separator_it = std::find(arguments.begin(), arguments.end(), "--");
+      // "--opt=--" gives the option the value "--", it is not a separator
+      while (separator_it != arguments.end() &&
+             attached_values.count(static_cast<std::size_t>(
+                 std::distance(arguments.begin(), separator_it))) != 0) {
+        separator_it = std::find(std::next(separator_it), arguments.end(), "--");
+      }
       if (separator_it != arguments.end()) {
         separator_index = static_cast<std::size_t>(
             std::distance(arguments.begin(), separator_it));
@@ -2418,14 +2432,15 @@ protected:
       }
     }
 
-    return {arguments, separator_index};
+    return {arguments, separator_index, attached_values};
   }
 
   /*
    * @throws std::runtime_error in case of any invalid argument
    */
   void parse_args_internal(const std::vector<std::string> &raw_arguments) {
-    auto [arguments, separator_index] = preprocess_arguments(raw_arguments);
+    auto [arguments, separator_index, attached_values] =
+        preprocess_arguments(raw_arguments);
     if (m_program_name.empty() && !arguments.empty()) {
       m_program_name = arguments.front();
     }
@@ -2519,7 +2534,10 @@ protected:
       auto arg_map_it = m_argument_map.find(current_argument);
       if (arg_map_it != m_argument_map.end()) {
         auto argument = arg_map_it->second;
-        it = argument->consume(std::next(it), end, arg_map_it->first);
+        const auto value_index = static_cast<std::size_t>(
+            std::distance(std::begin(arguments), std::next(it)));
+        it = argument->consume(std::next(it), end, arg_map_it->first, false,
+                               false, attached_values.count(value_index) != 0);
       } else if (const auto &compound_arg = current_argument;
                  compound_arg.size() > 1 &&
                  is_valid_prefix_char(compound_arg[0]) &&
@@ -2547,7 +2565,8 @@ protected:
    */
   std::vector<std::string>
   parse_known_args_internal(const std::vector<std::string> &raw_arguments) {
-    auto [arguments, separator_index] = preprocess_arguments(raw_arguments);
+    auto [arguments, separator_index, attached_values] =
+        preprocess_arguments(raw_arguments);
 
     std::vector<std::string> unknown_arguments{};
 
@@ -2603,7 +2622,10 @@ protected:
       auto arg_map_it = m_argument_map.find(current_argument);
       if (arg_map_it != m_argument_map.end()) {
         auto argument = arg_map_it->second;
-        it = argument->consume(std::next(it), end, arg_map_it->first);
+        const auto value_index = static_cast<std::size_t>(
+            std::distance(std::begin(arguments), std::next(it)));
+        it = argument->consume(std::next(it), end, arg_map_it->first, false,
+                               false, attached_values.count(value_index) != 0);
       } else if (const auto &compound_arg = current_argument;
                  compound_arg.size() > 1 &&
                  is_valid_prefix_char(compound_arg[0]) &&
