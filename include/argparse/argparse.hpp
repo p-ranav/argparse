@@ -1034,18 +1034,17 @@ public:
     std::size_t passed_options = 0;
 
     if (m_choices.has_value()) {
-      // Check each value in (start, end) and make sure
-      // it is in the list of allowed choices/options
+      // Only check values this argument may consume.
       const auto max_number_of_args = m_num_args_range.get_max();
       const auto min_number_of_args = m_num_args_range.get_min();
-      for (auto it = start; it != end; ++it) {
+      for (auto it = start; it != end && passed_options < max_number_of_args;
+           ++it) {
         if (is_value_in_choices(it)) {
           passed_options += 1;
           continue;
         }
 
-        if ((passed_options >= min_number_of_args) &&
-            (passed_options <= max_number_of_args)) {
+        if (passed_options >= min_number_of_args) {
           break;
         }
 
