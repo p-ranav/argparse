@@ -38,6 +38,28 @@ TEST_CASE("Parse argument that is in the fixed number of allowed choices, with "
   REQUIRE(program.get<int>("--value") == 1);
 }
 
+TEST_CASE("Choice arguments leave values beyond their maximum for positionals" *
+          test_suite("choices")) {
+  argparse::ArgumentParser program("test");
+  auto &mode = program.add_argument("--mode").choices("fast", "slow");
+  program.add_argument("filename");
+
+  SUBCASE("Default single value") {
+    REQUIRE_NOTHROW(program.parse_args({"test", "--mode", "fast", "slow"}));
+    CHECK(program.get("--mode") == "fast");
+    CHECK(program.get("filename") == "slow");
+  }
+
+  SUBCASE("Explicit range of values") {
+    mode.nargs(1, 2);
+    REQUIRE_NOTHROW(
+        program.parse_args({"test", "--mode", "fast", "slow", "fast"}));
+    CHECK((program.get<std::vector<std::string>>("--mode") ==
+           std::vector<std::string>{"fast", "slow"}));
+    CHECK(program.get("filename") == "fast");
+  }
+}
+
 TEST_CASE(
     "Parse nargs argument that is in the fixed number of allowed choices, with "
     "other positional argument" *
