@@ -2421,6 +2421,26 @@ protected:
     return {arguments, separator_index};
   }
 
+  // Arguments for a subparser, starting at its name. Puts back the "--"
+  // that preprocess_arguments() removed if it came after the name.
+  static std::vector<std::string>
+  get_subparser_arguments(const std::vector<std::string> &arguments,
+                          std::vector<std::string>::const_iterator first,
+                          std::vector<std::string>::const_iterator last,
+                          std::optional<std::size_t> separator_index) {
+    std::vector<std::string> subparser_arguments(first, last);
+    const auto offset =
+        static_cast<std::size_t>(std::distance(arguments.begin(), first));
+    if (separator_index.has_value() && *separator_index > offset &&
+        *separator_index - offset <= subparser_arguments.size()) {
+      subparser_arguments.insert(
+          std::next(subparser_arguments.begin(),
+                    static_cast<std::ptrdiff_t>(*separator_index - offset)),
+          "--");
+    }
+    return subparser_arguments;
+  }
+
   /*
    * @throws std::runtime_error in case of any invalid argument
    */
@@ -2449,7 +2469,7 @@ protected:
 
             // build list of remaining args
             const auto unprocessed_arguments =
-                std::vector<std::string>(it, end);
+                get_subparser_arguments(arguments, it, end, separator_index);
 
             // invoke subparser
             m_is_parsed = true;
@@ -2574,7 +2594,7 @@ protected:
 
             // build list of remaining args
             const auto unprocessed_arguments =
-                std::vector<std::string>(it, end);
+                get_subparser_arguments(arguments, it, end, separator_index);
 
             // invoke subparser
             m_is_parsed = true;
