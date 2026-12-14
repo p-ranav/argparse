@@ -306,3 +306,37 @@ TEST_CASE("Help of subparsers" * test_suite("subparsers")) {
                           "  -v, --version  prints version information and exits \n"
                           "  --help         \n");
 }
+
+TEST_CASE("Parse -- separator after subcommand" * test_suite("subparsers")) {
+  argparse::ArgumentParser program("test");
+
+  argparse::ArgumentParser command("run");
+  command.add_argument("--verbose").flag();
+  command.add_argument("args").remaining();
+
+  program.add_subparser(command);
+
+  SUBCASE("parse_args") {
+    program.parse_args({"test", "run", "--", "--verbose", "-x"});
+    REQUIRE(program.is_subcommand_used("run") == true);
+    REQUIRE(command.get<bool>("--verbose") == false);
+    REQUIRE((command.get<std::vector<std::string>>("args") ==
+             std::vector<std::string>{"--verbose", "-x"}));
+  }
+
+  SUBCASE("parse_args with an option before --") {
+    program.parse_args({"test", "run", "--verbose", "--", "-x"});
+    REQUIRE(command.get<bool>("--verbose") == true);
+    REQUIRE((command.get<std::vector<std::string>>("args") ==
+             std::vector<std::string>{"-x"}));
+  }
+
+  SUBCASE("parse_known_args") {
+    auto unknown =
+        program.parse_known_args({"test", "run", "--", "--verbose", "-x"});
+    REQUIRE(unknown.empty());
+    REQUIRE(command.get<bool>("--verbose") == false);
+    REQUIRE((command.get<std::vector<std::string>>("args") ==
+             std::vector<std::string>{"--verbose", "-x"}));
+  }
+}
