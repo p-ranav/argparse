@@ -5,6 +5,7 @@ import argparse;
 #endif
 #include <cstdint>
 #include <doctest.hpp>
+#include <filesystem>
 
 using doctest::test_suite;
 
@@ -316,6 +317,105 @@ TEST_CASE("Test store_into(set of string), default value, multi valued, specifie
     program.parse_args({"./test.exe"});
     REQUIRE(res == std::set<std::string>{"1", "2"});
   }
+}
+
+TEST_CASE("Test store_into(int), default value set after store_into" *
+          test_suite("store_into")) {
+  argparse::ArgumentParser program("test");
+  int res = -1;
+  program.add_argument("--int-opt").store_into(res).default_value(3);
+
+  program.parse_args({"./test.exe"});
+  REQUIRE(res == 3);
+}
+
+TEST_CASE("Test store_into(int), default value set after store_into, specified" *
+          test_suite("store_into")) {
+  argparse::ArgumentParser program("test");
+  int res = -1;
+  program.add_argument("--int-opt").store_into(res).default_value(3);
+
+  program.parse_args({"./test.exe", "--int-opt", "5"});
+  REQUIRE(res == 5);
+}
+
+TEST_CASE("Test store_into(int), positional default value set after store_into" *
+          test_suite("store_into")) {
+  argparse::ArgumentParser program("test");
+  int res = -1;
+  program.add_argument("pos").store_into(res).default_value(7);
+
+  program.parse_args({"./test.exe"});
+  REQUIRE(res == 7);
+}
+
+TEST_CASE("Test store_into(string), default value set after store_into" *
+          test_suite("store_into")) {
+  argparse::ArgumentParser program("test");
+  std::string res = "init";
+  program.add_argument("--str-opt").store_into(res).default_value("default");
+
+  program.parse_args({"./test.exe"});
+  REQUIRE(res == "default");
+}
+
+TEST_CASE("Test store_into(vector of string), default value set after store_into" *
+          test_suite("store_into")) {
+  argparse::ArgumentParser program("test");
+  std::vector<std::string> res;
+  program.add_argument("--strvector-opt")
+      .append()
+      .store_into(res)
+      .default_value(std::vector<std::string>{"a", "b"});
+
+  program.parse_args({"./test.exe"});
+  REQUIRE(res == std::vector<std::string>{"a", "b"});
+}
+
+TEST_CASE("Test store_into(path), default value set after store_into, specified" *
+          test_suite("store_into")) {
+  argparse::ArgumentParser program("test");
+  std::filesystem::path res = "init";
+  program.add_argument("--path-opt")
+      .store_into(res)
+      .default_value(std::filesystem::path("default"));
+
+  program.parse_args({"./test.exe", "--path-opt", "foo"});
+  REQUIRE(res == "foo");
+}
+
+TEST_CASE("Test store_into(int) with parse_known_args, default set after store_into" *
+          test_suite("store_into")) {
+  argparse::ArgumentParser program("test");
+  int res = -1;
+  program.add_argument("--int-opt").store_into(res).default_value(3);
+
+  program.parse_known_args({"./test.exe"});
+  REQUIRE(res == 3);
+}
+
+TEST_CASE("Test store_into(int) in a subparser, default set after store_into" *
+          test_suite("store_into")) {
+  argparse::ArgumentParser program("test");
+  argparse::ArgumentParser sub("sub");
+  int res = -1;
+  sub.add_argument("--int-opt").store_into(res).default_value(3);
+  program.add_subparser(sub);
+
+  program.parse_args({"./test.exe", "sub"});
+  REQUIRE(res == 3);
+}
+
+TEST_CASE("Test store_into(int) in a subparser with parse_known_args" *
+          test_suite("store_into")) {
+  argparse::ArgumentParser program("test");
+  argparse::ArgumentParser sub("sub");
+  int res = -1;
+  sub.add_argument("--int-opt").store_into(res).default_value(3);
+  program.add_subparser(sub);
+
+  program.parse_known_args({"./test.exe", "sub"});
+  REQUIRE(res == 3);
 }
 
 TEST_CASE("Test store_into(int) still works with a custom action" *

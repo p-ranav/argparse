@@ -646,7 +646,8 @@ class Argument {
       : m_accepts_optional_like_value(false),
         m_is_optional((is_optional(a[I], prefix_chars) || ...)),
         m_is_required(false), m_is_repeatable(false), m_is_used(false),
-        m_is_hidden(false), m_prefix_chars(prefix_chars) {
+        m_has_provided_value(false), m_is_hidden(false),
+        m_prefix_chars(prefix_chars) {
     ((void)m_names.emplace_back(a[I]), ...);
     std::sort(
         m_names.begin(), m_names.end(), [](const auto &lhs, const auto &rhs) {
@@ -733,9 +734,9 @@ public:
     if ((!m_default_value.has_value()) && (!m_implicit_value.has_value())) {
       flag();
     }
-    if (m_default_value.has_value()) {
-      var = std::any_cast<bool>(m_default_value);
-    }
+    m_store_default_callback = [&var](const std::any &value) {
+      var = std::any_cast<bool>(value);
+    };
     action([&var](const auto & /*unused*/) {
       var = true;
       return var;
@@ -745,9 +746,9 @@ public:
 
   template <typename T, typename std::enable_if<std::is_integral<T>::value>::type * = nullptr>
   auto &store_into(T &var) {
-    if (m_default_value.has_value()) {
-      var = std::any_cast<T>(m_default_value);
-    }
+    m_store_default_callback = [&var](const std::any &value) {
+      var = std::any_cast<T>(value);
+    };
     action([&var](const auto &s) {
       var = details::parse_number<T, details::radix_10>()(s);
       return var;
@@ -757,9 +758,9 @@ public:
 
   template <typename T, typename std::enable_if<std::is_floating_point<T>::value>::type * = nullptr>
   auto &store_into(T &var) {
-    if (m_default_value.has_value()) {
-      var = std::any_cast<T>(m_default_value);
-    }
+    m_store_default_callback = [&var](const std::any &value) {
+      var = std::any_cast<T>(value);
+    };
     action([&var](const auto &s) {
       var = details::parse_number<T, details::chars_format::general>()(s);
       return var;
@@ -768,9 +769,9 @@ public:
   }
 
   auto &store_into(std::string &var) {
-    if (m_default_value.has_value()) {
-      var = std::any_cast<std::string>(m_default_value);
-    }
+    m_store_default_callback = [&var](const std::any &value) {
+      var = std::any_cast<std::string>(value);
+    };
     action([&var](const std::string &s) {
       var = s;
       return var;
@@ -779,17 +780,17 @@ public:
   }
 
   auto &store_into(std::filesystem::path &var) {
-    if (m_default_value.has_value()) {
-      var = std::any_cast<std::filesystem::path>(m_default_value);
-    }
+    m_store_default_callback = [&var](const std::any &value) {
+      var = std::any_cast<std::filesystem::path>(value);
+    };
     action([&var](const std::string &s) { var = s; });
     return *this;
   }
 
   auto &store_into(std::vector<std::string> &var) {
-    if (m_default_value.has_value()) {
-      var = std::any_cast<std::vector<std::string>>(m_default_value);
-    }
+    m_store_default_callback = [&var](const std::any &value) {
+      var = std::any_cast<std::vector<std::string>>(value);
+    };
     action([this, &var](const std::string &s) {
       if (!m_is_used) {
         var.clear();
@@ -802,9 +803,9 @@ public:
   }
 
   auto &store_into(std::vector<int> &var) {
-    if (m_default_value.has_value()) {
-      var = std::any_cast<std::vector<int>>(m_default_value);
-    }
+    m_store_default_callback = [&var](const std::any &value) {
+      var = std::any_cast<std::vector<int>>(value);
+    };
     action([this, &var](const std::string &s) {
       if (!m_is_used) {
         var.clear();
@@ -817,9 +818,9 @@ public:
   }
 
   auto &store_into(std::set<std::string> &var) {
-    if (m_default_value.has_value()) {
-      var = std::any_cast<std::set<std::string>>(m_default_value);
-    }
+    m_store_default_callback = [&var](const std::any &value) {
+      var = std::any_cast<std::set<std::string>>(value);
+    };
     action([this, &var](const std::string &s) {
       if (!m_is_used) {
         var.clear();
@@ -832,9 +833,9 @@ public:
   }
 
   auto &store_into(std::set<int> &var) {
-    if (m_default_value.has_value()) {
-      var = std::any_cast<std::set<int>>(m_default_value);
-    }
+    m_store_default_callback = [&var](const std::any &value) {
+      var = std::any_cast<std::set<int>>(value);
+    };
     action([this, &var](const std::string &s) {
       if (!m_is_used) {
         var.clear();
@@ -1067,6 +1068,7 @@ public:
           std::visit([&](const auto &f) { f({}); }, m_default_action);
         }
         m_is_used = true;
+        m_has_provided_value = true;
       }
       return start;
     }
@@ -1112,6 +1114,7 @@ public:
           std::visit(ActionApply{start, end, *this}, m_default_action);
         }
         m_is_used = true;
+        m_has_provided_value = true;
       }
       return end;
     }
@@ -1655,6 +1658,17 @@ private:
 
   void set_group_idx(std::size_t i) { m_group_idx = i; }
 
+  // Assign the default value to the variable bound with store_into(), if the
+  // argument was not given on the command line. This is deferred until after
+  // parsing so that store_into() and default_value() can be called in any
+  // order.
+  void apply_stored_default_value() {
+    if (m_store_default_callback && m_default_value.has_value() &&
+        !m_has_provided_value) {
+      m_store_default_callback(m_default_value);
+    }
+  }
+
   std::vector<std::string> m_names;
   std::string_view m_used_name;
   std::string m_help;
@@ -1671,6 +1685,7 @@ private:
   std::variant<valued_action, void_action> m_default_action{
     std::in_place_type<valued_action>,
     [](const std::string &value) { return value; }};
+  std::function<void(const std::any &)> m_store_default_callback;
   std::vector<std::any> m_values;
   NArgsRange m_num_args_range{1, 1};
   // Bit field of bool values. Set default value in ctor.
@@ -1679,6 +1694,7 @@ private:
   bool m_is_required : 1;
   bool m_is_repeatable : 1;
   bool m_is_used : 1;
+  bool m_has_provided_value : 1;
   bool m_is_hidden : 1;            // if set, does not appear in usage or help
   std::string_view m_prefix_chars; // ArgumentParser has the prefix_chars
   int m_usage_newline_counter = 0;
@@ -1899,6 +1915,7 @@ public:
   void parse_args(const std::vector<std::string> &arguments) {
     parse_args_internal(arguments);
     validate_parsed_arguments();
+    apply_stored_defaults();
   }
 
   /* Call parse_known_args_internal - which does all the work
@@ -1910,6 +1927,7 @@ public:
   parse_known_args(const std::vector<std::string> &arguments) {
     auto unknown_arguments = parse_known_args_internal(arguments);
     validate_parsed_arguments();
+    apply_stored_defaults();
     return unknown_arguments;
   }
 
@@ -2315,6 +2333,19 @@ protected:
         throw std::runtime_error("One of the arguments " + argument_names +
                                  "is required");
       }
+    }
+  }
+
+  // Propagate defaults configured after store_into() to the bound variables.
+  void apply_stored_defaults() {
+    for (auto &argument : m_positional_arguments) {
+      argument.apply_stored_default_value();
+    }
+    for (auto &argument : m_optional_arguments) {
+      argument.apply_stored_default_value();
+    }
+    for (auto &subparser : m_subparsers) {
+      subparser.get().apply_stored_defaults();
     }
   }
 
