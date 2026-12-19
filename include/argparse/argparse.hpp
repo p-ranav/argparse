@@ -787,14 +787,8 @@ public:
   }
 
   auto &store_into(std::vector<std::string> &var) {
-    if (m_default_value.has_value()) {
-      var = std::any_cast<std::vector<std::string>>(m_default_value);
-    }
-    action([this, &var](const std::string &s) {
-      if (!m_is_used) {
-        var.clear();
-      }
-      m_is_used = true;
+    bind_container(var);
+    action([&var](const std::string &s) {
       var.push_back(s);
       return var;
     });
@@ -802,14 +796,8 @@ public:
   }
 
   auto &store_into(std::vector<int> &var) {
-    if (m_default_value.has_value()) {
-      var = std::any_cast<std::vector<int>>(m_default_value);
-    }
-    action([this, &var](const std::string &s) {
-      if (!m_is_used) {
-        var.clear();
-      }
-      m_is_used = true;
+    bind_container(var);
+    action([&var](const std::string &s) {
       var.push_back(details::parse_number<int, details::radix_10>()(s));
       return var;
     });
@@ -817,14 +805,8 @@ public:
   }
 
   auto &store_into(std::set<std::string> &var) {
-    if (m_default_value.has_value()) {
-      var = std::any_cast<std::set<std::string>>(m_default_value);
-    }
-    action([this, &var](const std::string &s) {
-      if (!m_is_used) {
-        var.clear();
-      }
-      m_is_used = true;
+    bind_container(var);
+    action([&var](const std::string &s) {
       var.insert(s);
       return var;
     });
@@ -832,14 +814,8 @@ public:
   }
 
   auto &store_into(std::set<int> &var) {
-    if (m_default_value.has_value()) {
-      var = std::any_cast<std::set<int>>(m_default_value);
-    }
-    action([this, &var](const std::string &s) {
-      if (!m_is_used) {
-        var.clear();
-      }
-      m_is_used = true;
+    bind_container(var);
+    action([&var](const std::string &s) {
       var.insert(details::parse_number<int, details::radix_10>()(s));
       return var;
     });
@@ -1057,11 +1033,21 @@ public:
         (m_choices.has_value()) ? passed_options : m_num_args_range.get_max();
     const auto num_args_min = m_num_args_range.get_min();
     std::size_t dist = 0;
+    // All bindings in this occurrence use the same decision, even when
+    // an earlier store action has already set m_is_used.
+    const bool reset = !m_is_repeatable || !m_is_used;
     if (num_args_max == 0) {
       if (!dry_run) {
         m_values.emplace_back(m_implicit_value);
         for(auto &action: m_actions) {
-          std::visit([&](const auto &f) { f({}); }, action);
+          std::visit([&](const auto &f) {
+            using F = std::decay_t<decltype(f)>;
+            if constexpr (std::is_same_v<F, container_reset>) {
+              f.prepare(*this, reset, false);
+            } else {
+              f({});
+            }
+          }, action);
         }
         if(m_actions.empty()){
           std::visit([&](const auto &f) { f({}); }, m_default_action);
@@ -1101,15 +1087,20 @@ public:
           }
         }
 
+        void operator()(container_reset &f) {
+          f.prepare(self, reset, first == last);
+        }
+
         Iterator first, last;
         Argument &self;
+        bool reset;
       };
       if (!dry_run) {
         for(auto &action: m_actions) {
-          std::visit(ActionApply{start, end, *this}, action);
+          std::visit(ActionApply{start, end, *this, reset}, action);
         }
         if(m_actions.empty()){
-          std::visit(ActionApply{start, end, *this}, m_default_action);
+          std::visit(ActionApply{start, end, *this, reset}, m_default_action);
         }
         m_is_used = true;
       }
@@ -1117,6 +1108,11 @@ public:
     }
     if (m_default_value.has_value()) {
       if (!dry_run) {
+        for (auto &action : m_actions) {
+          if (auto *binding = std::get_if<container_reset>(&action)) {
+            binding->prepare(*this, reset, true);
+          }
+        }
         m_is_used = true;
       }
       return start;
@@ -1651,6 +1647,22 @@ private:
     return result;
   }
 
+  // Keep the reset immediately before its store action. A preceding action
+  // can inspect the old contents or reject the value before we change them.
+  template <typename Container> void bind_container(Container &var) {
+    if (m_default_value.has_value()) {
+      var = std::any_cast<Container>(m_default_value);
+    }
+    m_actions.emplace_back(container_reset{[&var](const std::any &value) {
+      // A default supplied after several bindings need not match all of them.
+      if (const auto *fallback = std::any_cast<Container>(&value)) {
+        var = *fallback;
+      } else {
+        var.clear();
+      }
+    }});
+  }
+
   void set_usage_newline_counter(int i) { m_usage_newline_counter = i; }
 
   void set_group_idx(std::size_t i) { m_group_idx = i; }
@@ -1667,7 +1679,23 @@ private:
   std::optional<std::vector<std::string>> m_choices{std::nullopt};
   using valued_action = std::function<std::any(const std::string &)>;
   using void_action = std::function<void(const std::string &)>;
-  std::vector<std::variant<valued_action, void_action>> m_actions;
+  struct container_reset {
+    std::function<void(const std::any &)> apply;
+
+    void prepare(Argument &arg, bool reset, bool empty) const {
+      if (empty) {
+        if (reset && arg.m_is_used) {
+          apply(arg.m_default_value);
+        }
+        return;
+      }
+      if (reset) {
+        apply({});
+      }
+      arg.m_is_used = true;
+    }
+  };
+  std::vector<std::variant<valued_action, void_action, container_reset>> m_actions;
   std::variant<valued_action, void_action> m_default_action{
     std::in_place_type<valued_action>,
     [](const std::string &value) { return value; }};

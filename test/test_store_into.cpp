@@ -353,3 +353,122 @@ TEST_CASE("Test store_into(int) still works with a custom action" *
   }
 }
 
+
+TEST_CASE("Repeating an option replaces all stored values together" *
+          test_suite("store_into")) {
+  argparse::ArgumentParser program("test");
+  std::vector<std::string> files;
+  std::set<int> ports;
+  program.add_argument("--files", "-f")
+      .nargs(argparse::nargs_pattern::at_least_one)
+      .store_into(files);
+  program.add_argument("--ports").nargs(2).store_into(ports);
+
+  program.parse_args({"test", "--files", "a", "--ports", "1", "2",
+                      "-f", "b", "c", "--ports", "3", "4"});
+
+  REQUIRE(files == std::vector<std::string>{"b", "c"});
+  REQUIRE(ports == std::set<int>{3, 4});
+}
+
+TEST_CASE("Inherited container options use the parsing argument's append mode" *
+          test_suite("store_into")) {
+  argparse::ArgumentParser parent("parent", "1", argparse::default_arguments::none);
+  std::vector<int> values;
+  parent.add_argument("--value").store_into(values);
+  argparse::ArgumentParser program("test");
+  program.add_parents(parent);
+  program["--value"].append();
+
+  program.parse_known_args({"test", "--value", "1", "--value", "2"});
+
+  REQUIRE(values == std::vector<int>{1, 2});
+  REQUIRE_FALSE(parent.is_used("--value"));
+}
+
+TEST_CASE("Repeating a stored option can replace the values with an empty group" *
+          test_suite("store_into")) {
+  argparse::ArgumentParser program("test");
+  std::set<std::string> names;
+  program.add_argument("--name").nargs(argparse::nargs_pattern::any).store_into(names);
+
+  program.parse_known_args({"test", "--name", "one", "two", "--name"});
+
+  REQUIRE(names.empty());
+  REQUIRE(program.is_used("--name"));
+}
+
+TEST_CASE("Container storage respects action order" * test_suite("store_into")) {
+  argparse::ArgumentParser program("test");
+  std::vector<int> values{9};
+  auto &opt = program.add_argument("--value");
+  opt.action([&](const std::string &s) {
+       REQUIRE(values == std::vector<int>{9});
+       if (s == "reject") {
+         throw std::runtime_error("rejected");
+       }
+     })
+      .store_into(values)
+      .action([&](const std::string &) {
+        REQUIRE(opt.is_used());
+        REQUIRE(values == std::vector<int>{1});
+      });
+
+  SUBCASE("rejected before storage") {
+    REQUIRE_THROWS_WITH(program.parse_args({"test", "--value", "reject"}), "rejected");
+    REQUIRE(values == std::vector<int>{9});
+  }
+  SUBCASE("accepted") { program.parse_args({"test", "--value", "1"}); }
+}
+
+TEST_CASE("An empty replacement restores the bound default" *
+          test_suite("store_into")) {
+  argparse::ArgumentParser program("test");
+  std::vector<int> values;
+  program.add_argument("--value")
+      .nargs(2)
+      .default_value(std::vector<int>{9})
+      .store_into(values);
+
+  program.parse_args({"test", "--value", "1", "2", "--value"});
+
+  REQUIRE(values == std::vector<int>{9});
+  REQUIRE(values == program.get<std::vector<int>>("--value"));
+}
+
+TEST_CASE("A trailing empty group uses the default declared before nargs" *
+          test_suite("store_into")) {
+  argparse::ArgumentParser program("test");
+  std::vector<int> ports;
+  auto &option = program.add_argument("--ports")
+                     .default_value(std::vector<int>{443})
+                     .nargs(2)
+                     .store_into(ports);
+
+  SUBCASE("replace") {
+    program.parse_args({"test", "--ports", "80", "8080", "--ports"});
+    REQUIRE(ports == program.get<std::vector<int>>("--ports"));
+    REQUIRE(ports == std::vector<int>{443});
+  }
+  SUBCASE("append") {
+    option.append();
+    program.parse_args({"test", "--ports", "80", "8080", "--ports"});
+    REQUIRE(ports == std::vector<int>{80, 8080});
+  }
+}
+
+TEST_CASE("An empty replacement resets mixed bindings without a bad cast" *
+          test_suite("store_into")) {
+  argparse::ArgumentParser program("test");
+  std::vector<int> ports;
+  std::set<int> unique_ports;
+  program.add_argument("--ports")
+      .store_into(ports)
+      .store_into(unique_ports)
+      .default_value(std::vector<int>{443})
+      .nargs(2);
+
+  program.parse_args({"test", "--ports", "80", "81", "--ports"});
+  REQUIRE(ports == std::vector<int>{443});
+  REQUIRE(unique_ports.empty());
+}
