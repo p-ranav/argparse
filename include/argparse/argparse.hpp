@@ -1108,6 +1108,11 @@ public:
     }
     if (m_default_value.has_value()) {
       if (!dry_run) {
+        for (auto &action : m_actions) {
+          if (auto *binding = std::get_if<container_reset>(&action)) {
+            binding->prepare(*this, reset, true);
+          }
+        }
         m_is_used = true;
       }
       return start;
@@ -1649,8 +1654,9 @@ private:
       var = std::any_cast<Container>(m_default_value);
     }
     m_actions.emplace_back(container_reset{[&var](const std::any &value) {
-      if (value.has_value()) {
-        var = std::any_cast<Container>(value);
+      // A default supplied after several bindings need not match all of them.
+      if (const auto *fallback = std::any_cast<Container>(&value)) {
+        var = *fallback;
       } else {
         var.clear();
       }

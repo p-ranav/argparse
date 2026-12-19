@@ -435,3 +435,40 @@ TEST_CASE("An empty replacement restores the bound default" *
   REQUIRE(values == std::vector<int>{9});
   REQUIRE(values == program.get<std::vector<int>>("--value"));
 }
+
+TEST_CASE("A trailing empty group uses the default declared before nargs" *
+          test_suite("store_into")) {
+  argparse::ArgumentParser program("test");
+  std::vector<int> ports;
+  auto &option = program.add_argument("--ports")
+                     .default_value(std::vector<int>{443})
+                     .nargs(2)
+                     .store_into(ports);
+
+  SUBCASE("replace") {
+    program.parse_args({"test", "--ports", "80", "8080", "--ports"});
+    REQUIRE(ports == program.get<std::vector<int>>("--ports"));
+    REQUIRE(ports == std::vector<int>{443});
+  }
+  SUBCASE("append") {
+    option.append();
+    program.parse_args({"test", "--ports", "80", "8080", "--ports"});
+    REQUIRE(ports == std::vector<int>{80, 8080});
+  }
+}
+
+TEST_CASE("An empty replacement resets mixed bindings without a bad cast" *
+          test_suite("store_into")) {
+  argparse::ArgumentParser program("test");
+  std::vector<int> ports;
+  std::set<int> unique_ports;
+  program.add_argument("--ports")
+      .store_into(ports)
+      .store_into(unique_ports)
+      .default_value(std::vector<int>{443})
+      .nargs(2);
+
+  program.parse_args({"test", "--ports", "80", "81", "--ports"});
+  REQUIRE(ports == std::vector<int>{443});
+  REQUIRE(unique_ports.empty());
+}
