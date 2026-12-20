@@ -45,3 +45,39 @@ TEST_CASE("Default value with .append" * test_suite("append")) {
   auto result{program.get<std::vector<std::string>>("--dir")};
   REQUIRE(result == expected);
 }
+
+TEST_CASE("Append with nargs(2) groups values by occurrence" *
+          test_suite("append")) {
+  argparse::ArgumentParser program("test");
+  program.add_argument("--pair").nargs(2).append();
+  program.parse_args({"test", "--pair", "1", "2", "--pair", "3", "4"});
+
+  auto result{program.get<std::vector<std::vector<std::string>>>("--pair")};
+  REQUIRE(result ==
+          std::vector<std::vector<std::string>>{{"1", "2"}, {"3", "4"}});
+
+  auto flat{program.get<std::vector<std::string>>("--pair")};
+  REQUIRE(flat == std::vector<std::string>{"1", "2", "3", "4"});
+}
+
+TEST_CASE("Append with variable nargs groups values by occurrence" *
+          test_suite("append")) {
+  argparse::ArgumentParser program("test");
+  program.add_argument("--pair").nargs(1, 2).append();
+  program.parse_args({"test", "--pair", "1", "--pair", "2", "3"});
+
+  auto result{program.present<std::vector<std::vector<std::string>>>("--pair")};
+  REQUIRE(result.has_value());
+  REQUIRE(result.value() ==
+          std::vector<std::vector<std::string>>{{"1"}, {"2", "3"}});
+}
+
+TEST_CASE("Append with nargs(2) and scan groups converted values" *
+          test_suite("append")) {
+  argparse::ArgumentParser program("test");
+  program.add_argument("--pair").nargs(2).append().scan<'i', int>();
+  program.parse_args({"test", "--pair", "1", "2", "--pair", "3", "4"});
+
+  auto result{program.get<std::vector<std::vector<int>>>("--pair")};
+  REQUIRE(result == std::vector<std::vector<int>>{{1, 2}, {3, 4}});
+}
