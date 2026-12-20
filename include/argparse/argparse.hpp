@@ -1028,6 +1028,7 @@ public:
       // value(s) instead of erroring, matching most CLI parsers' "last
       // occurrence wins" convention.
       m_values.clear();
+      m_value_group_sizes.clear();
     }
     m_used_name = used_name;
 
@@ -1066,6 +1067,7 @@ public:
         if(m_actions.empty()){
           std::visit([&](const auto &f) { f({}); }, m_default_action);
         }
+        m_value_group_sizes.push_back(1);
         m_is_used = true;
       }
       return start;
@@ -1111,6 +1113,11 @@ public:
         if(m_actions.empty()){
           std::visit(ActionApply{start, end, *this}, m_default_action);
         }
+        // Remember how many values this occurrence contributed so that
+        // get<std::vector<std::vector<T>>>() can group repeated
+        // multi-value arguments by occurrence.
+        m_value_group_sizes.push_back(
+            static_cast<std::size_t>(std::distance(start, end)));
         m_is_used = true;
       }
       return end;
@@ -1641,14 +1648,48 @@ private:
   }
 
   template <typename T>
-  static auto any_cast_container(const std::vector<std::any> &operand) -> T {
+  auto any_cast_container(const std::vector<std::any> &operand) const -> T {
     using ValueType = typename T::value_type;
 
     T result;
-    std::transform(
-        std::begin(operand), std::end(operand), std::back_inserter(result),
-        [](const auto &value) { return std::any_cast<ValueType>(value); });
-    return result;
+    if constexpr (details::IsContainer<ValueType>) {
+      // A container of containers groups the flat stored values by
+      // occurrence, e.g. `--pair 1 2 --pair 3 4` with `.nargs(2).append()`
+      // read as std::vector<std::vector<std::string>>.
+      std::vector<std::size_t> group_sizes;
+      const auto grouped = std::accumulate(m_value_group_sizes.begin(),
+                                           m_value_group_sizes.end(),
+                                           std::size_t{0});
+      if (!m_value_group_sizes.empty() && grouped == operand.size()) {
+        group_sizes = m_value_group_sizes;
+      } else if (operand.empty()) {
+        return result;
+      } else if (m_num_args_range.is_exact() &&
+                 m_num_args_range.get_min() > 0 &&
+                 operand.size() % m_num_args_range.get_min() == 0) {
+        group_sizes.assign(operand.size() / m_num_args_range.get_min(),
+                           m_num_args_range.get_min());
+      } else {
+        throw std::logic_error("Cannot group values for '" + m_names.back() +
+                               "' by occurrence.");
+      }
+
+      using InnerType = typename ValueType::value_type;
+      auto value_it = operand.begin();
+      for (const auto group_size : group_sizes) {
+        ValueType group;
+        for (std::size_t i = 0; i < group_size; ++i, ++value_it) {
+          std::back_inserter(group) = std::any_cast<InnerType>(*value_it);
+        }
+        std::back_inserter(result) = std::move(group);
+      }
+      return result;
+    } else {
+      std::transform(
+          std::begin(operand), std::end(operand), std::back_inserter(result),
+          [](const auto &value) { return std::any_cast<ValueType>(value); });
+      return result;
+    }
   }
 
   void set_usage_newline_counter(int i) { m_usage_newline_counter = i; }
@@ -1672,6 +1713,7 @@ private:
     std::in_place_type<valued_action>,
     [](const std::string &value) { return value; }};
   std::vector<std::any> m_values;
+  std::vector<std::size_t> m_value_group_sizes;
   NArgsRange m_num_args_range{1, 1};
   // Bit field of bool values. Set default value in ctor.
   bool m_accepts_optional_like_value : 1;
