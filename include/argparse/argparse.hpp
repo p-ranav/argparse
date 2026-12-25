@@ -736,8 +736,18 @@ public:
     if (m_default_value.has_value()) {
       var = std::any_cast<bool>(m_default_value);
     }
-    action([&var](const auto & /*unused*/) {
-      var = true;
+    action([this, &var](const std::string &s) {
+      if (s.empty()) {
+        var = m_implicit_value.has_value()
+                  ? std::any_cast<bool>(m_implicit_value)
+                  : true;
+      } else if (s == "1" || s == "true" || s == "TRUE" || s == "True") {
+        var = true;
+      } else if (s == "0" || s == "false" || s == "FALSE" || s == "False") {
+        var = false;
+      } else {
+        throw std::invalid_argument("Invalid boolean value: " + s);
+      }
       return var;
     });
     return *this;
@@ -1085,6 +1095,19 @@ public:
           throw std::runtime_error("Too few arguments for '" +
                                    std::string(m_used_name) + "'.");
         }
+      }
+      if (start == end && m_implicit_value.has_value()) {
+        if (!dry_run) {
+          m_values.emplace_back(m_implicit_value);
+          for (auto &action : m_actions) {
+            std::visit([&](const auto &f) { f({}); }, action);
+          }
+          if (m_actions.empty()) {
+            std::visit([&](const auto &f) { f({}); }, m_default_action);
+          }
+          m_is_used = true;
+        }
+        return start;
       }
       struct ActionApply {
         void operator()(valued_action &f) {

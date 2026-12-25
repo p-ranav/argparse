@@ -227,3 +227,64 @@ TEST_CASE("Parse arguments of different types" *
   REQUIRE(program["-string-view"] == true);
   REQUIRE(program["-builtin"s] == true);
 }
+
+TEST_CASE("Optional argument with implicit_value and nargs(0, 1)" *
+          test_suite("optional_arguments")) {
+  SUBCASE("omitted uses default value") {
+    argparse::ArgumentParser program("test");
+    program.add_argument("--foo")
+        .default_value(std::string("default"))
+        .implicit_value(std::string("implicit"))
+        .nargs(0, 1);
+
+    program.parse_args({"test"});
+    REQUIRE(program.get<std::string>("--foo") == "default");
+    REQUIRE_FALSE(program.is_used("--foo"));
+  }
+
+  SUBCASE("passed alone at end uses implicit value") {
+    argparse::ArgumentParser program("test");
+    program.add_argument("--foo")
+        .default_value(std::string("default"))
+        .implicit_value(std::string("implicit"))
+        .nargs(0, 1);
+
+    program.parse_args({"test", "--foo"});
+    REQUIRE(program.get<std::string>("--foo") == "implicit");
+    REQUIRE(program.is_used("--foo"));
+  }
+
+  SUBCASE("passed before another option uses implicit value") {
+    argparse::ArgumentParser program("test");
+    program.add_argument("--foo")
+        .default_value(std::string("default"))
+        .implicit_value(std::string("implicit"))
+        .nargs(argparse::nargs_pattern::optional);
+    program.add_argument("--bar").flag();
+
+    program.parse_args({"test", "--foo", "--bar"});
+    REQUIRE(program.get<std::string>("--foo") == "implicit");
+    REQUIRE(program.get<bool>("--bar") == true);
+  }
+
+  SUBCASE("passed with explicit value overrides implicit value") {
+    argparse::ArgumentParser program("test");
+    program.add_argument("--foo")
+        .default_value(std::string("default"))
+        .implicit_value(std::string("implicit"))
+        .nargs(0, 1);
+
+    program.parse_args({"test", "--foo", "custom"});
+    REQUIRE(program.get<std::string>("--foo") == "custom");
+  }
+
+  SUBCASE(
+      "nargs(0, 1) without implicit_value keeps present() empty when 0 args") {
+    argparse::ArgumentParser program("test");
+    program.add_argument("--foo").nargs(0, 1);
+
+    program.parse_args({"test", "--foo"});
+    REQUIRE(program.is_used("--foo"));
+    REQUIRE_FALSE(program.present<std::string>("--foo").has_value());
+  }
+}

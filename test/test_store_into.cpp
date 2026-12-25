@@ -353,3 +353,111 @@ TEST_CASE("Test store_into(int) still works with a custom action" *
   }
 }
 
+TEST_CASE(
+    "Test store_into(bool) with nargs(0, 1) implicit and explicit values" *
+    test_suite("store_into")) {
+  SUBCASE("flag omitted") {
+    argparse::ArgumentParser program("test");
+    bool value = false;
+    program.add_argument("--foo").store_into(value).nargs(0, 1);
+
+    program.parse_args({"./test.exe"});
+    REQUIRE(value == false);
+    REQUIRE(program.get<bool>("--foo") == false);
+    REQUIRE_FALSE(program.is_used("--foo"));
+  }
+
+  SUBCASE("flag passed alone at end uses implicit value") {
+    argparse::ArgumentParser program("test");
+    bool value = false;
+    program.add_argument("--foo").store_into(value).nargs(0, 1);
+
+    program.parse_args({"./test.exe", "--foo"});
+    REQUIRE(value == true);
+    REQUIRE(program.get<bool>("--foo") == true);
+    REQUIRE(program.is_used("--foo"));
+  }
+
+  SUBCASE("flag passed before another optional argument uses implicit value") {
+    argparse::ArgumentParser program("test");
+    bool value = false;
+    std::string other;
+    program.add_argument("--foo").store_into(value).nargs(0, 1);
+    program.add_argument("--other").store_into(other);
+
+    program.parse_args({"./test.exe", "--foo", "--other", "bar"});
+    REQUIRE(value == true);
+    REQUIRE(program.get<bool>("--foo") == true);
+    REQUIRE(other == "bar");
+  }
+
+  SUBCASE("flag passed with explicit false values") {
+    for (const char *literal : {"0", "false", "FALSE", "False"}) {
+      CAPTURE(literal);
+      argparse::ArgumentParser program("test");
+      bool value = true;
+      program.add_argument("--foo").store_into(value).nargs(0, 1);
+
+      program.parse_args({"./test.exe", "--foo", literal});
+      REQUIRE(value == false);
+      REQUIRE(program.get<bool>("--foo") == false);
+    }
+  }
+
+  SUBCASE("flag passed with explicit true values") {
+    for (const char *literal : {"1", "true", "TRUE", "True"}) {
+      CAPTURE(literal);
+      argparse::ArgumentParser program("test");
+      bool value = false;
+      program.add_argument("--foo").store_into(value).nargs(0, 1);
+
+      program.parse_args({"./test.exe", "--foo", literal});
+      REQUIRE(value == true);
+      REQUIRE(program.get<bool>("--foo") == true);
+    }
+  }
+
+  SUBCASE("flag passed using equals form") {
+    {
+      argparse::ArgumentParser program("test");
+      bool value = true;
+      program.add_argument("--foo").store_into(value).nargs(0, 1);
+
+      program.parse_args({"./test.exe", "--foo=0"});
+      REQUIRE(value == false);
+      REQUIRE(program.get<bool>("--foo") == false);
+    }
+    {
+      argparse::ArgumentParser program("test");
+      bool value = false;
+      program.add_argument("--foo").store_into(value).nargs(0, 1);
+
+      program.parse_args({"./test.exe", "--foo=1"});
+      REQUIRE(value == true);
+      REQUIRE(program.get<bool>("--foo") == true);
+    }
+  }
+
+  SUBCASE("flag passed with invalid explicit boolean value throws") {
+    argparse::ArgumentParser program("test");
+    bool value = false;
+    program.add_argument("--foo").store_into(value).nargs(0, 1);
+
+    REQUIRE_THROWS_AS(program.parse_args({"./test.exe", "--foo", "invalid"}),
+                      std::invalid_argument);
+  }
+}
+
+TEST_CASE("Test store_into(bool) respects custom implicit_value(false)" *
+          test_suite("store_into")) {
+  argparse::ArgumentParser program("test");
+  bool value = true;
+  program.add_argument("--no-foo")
+      .default_value(true)
+      .implicit_value(false)
+      .store_into(value);
+
+  program.parse_args({"./test.exe", "--no-foo"});
+  REQUIRE(value == false);
+  REQUIRE(program.get<bool>("--no-foo") == false);
+}
