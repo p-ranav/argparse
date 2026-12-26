@@ -473,3 +473,58 @@ TEST_CASE("Test that scan also works with a custom action" *
   }
 
 }
+
+TEST_CASE("Numeric scan errors identify the argument, value and format" *
+          test_suite("scan")) {
+  argparse::ArgumentParser parent("common");
+  parent.add_argument("-p", "--port").scan<'u', uint16_t>();
+
+  argparse::ArgumentParser child("test");
+  child.add_parents(parent);
+
+  SUBCASE("invalid value") {
+    CHECK_THROWS_WITH_AS(
+        child.parse_args({"test", "--port", "abc"}),
+        "--port: invalid value 'abc', expected an unsigned decimal integer ('u')",
+        std::invalid_argument);
+  }
+
+  SUBCASE("partially parsed value") {
+    CHECK_THROWS_WITH_AS(
+        child.parse_args({"test", "--port", "1.5"}),
+        "--port: invalid value '1.5', expected an unsigned decimal integer ('u')",
+        std::invalid_argument);
+  }
+
+  SUBCASE("the child parser reports the alias used") {
+    CHECK_THROWS_WITH_AS(
+        child.parse_args({"test", "-p", "70000"}),
+        "-p: value '70000' out of range for an unsigned decimal integer ('u')",
+        std::range_error);
+  }
+
+  SUBCASE("positional arguments retain the full value and shape") {
+    child.add_argument("color").scan<'X', unsigned>();
+    CHECK_THROWS_WITH_AS(
+        child.parse_args({"test", "0xGG"}),
+        "color: invalid value '0xGG', expected a hexadecimal integer ('X')",
+        std::invalid_argument);
+  }
+
+  SUBCASE("floating-point format") {
+    child.add_argument("--rate").scan<'f', double>();
+    CHECK_THROWS_WITH_AS(
+        child.parse_args({"test", "--rate", "x"}),
+        "--rate: invalid value 'x', expected a fixed-point number ('f')",
+        std::invalid_argument);
+  }
+}
+
+TEST_CASE("Scan does not change exceptions from other actions" *
+          test_suite("scan")) {
+  argparse::ArgumentParser program("test");
+  program.add_argument("--count").scan<'d', int>().action(
+      [](const std::string &) { throw std::invalid_argument("custom error"); });
+  REQUIRE_THROWS_WITH_AS(program.parse_args({"test", "--count", "1"}),
+                         "custom error", std::invalid_argument);
+}

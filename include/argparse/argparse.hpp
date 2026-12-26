@@ -866,34 +866,38 @@ public:
     };
 
     if constexpr (is_one_of(Shape, 'd') && details::standard_integer<T>) {
-      action(details::parse_number<T, details::radix_10>());
+      add_scan<Shape, T, details::radix_10>("a decimal integer");
     } else if constexpr (is_one_of(Shape, 'i') &&
                          details::standard_integer<T>) {
-      action(details::parse_number<T>());
+      add_scan<Shape, T>("an integer");
     } else if constexpr (is_one_of(Shape, 'u') &&
                          details::standard_unsigned_integer<T>) {
-      action(details::parse_number<T, details::radix_10>());
+      add_scan<Shape, T, details::radix_10>("an unsigned decimal integer");
     } else if constexpr (is_one_of(Shape, 'b') &&
                          details::standard_unsigned_integer<T>) {
-      action(details::parse_number<T, details::radix_2>());
+      add_scan<Shape, T, details::radix_2>(
+          "a binary integer with a 0b prefix");
     } else if constexpr (is_one_of(Shape, 'o') &&
                          details::standard_unsigned_integer<T>) {
-      action(details::parse_number<T, details::radix_8>());
+      add_scan<Shape, T, details::radix_8>("an octal integer");
     } else if constexpr (is_one_of(Shape, 'x', 'X') &&
                          details::standard_unsigned_integer<T>) {
-      action(details::parse_number<T, details::radix_16>());
+      add_scan<Shape, T, details::radix_16>("a hexadecimal integer");
     } else if constexpr (is_one_of(Shape, 'a', 'A') &&
                          std::is_floating_point_v<T>) {
-      action(details::parse_number<T, details::chars_format::hex>());
+      add_scan<Shape, T, details::chars_format::hex>(
+          "a hexadecimal floating-point number with a 0x prefix");
     } else if constexpr (is_one_of(Shape, 'e', 'E') &&
                          std::is_floating_point_v<T>) {
-      action(details::parse_number<T, details::chars_format::scientific>());
+      add_scan<Shape, T, details::chars_format::scientific>(
+          "a number in scientific notation");
     } else if constexpr (is_one_of(Shape, 'f', 'F') &&
                          std::is_floating_point_v<T>) {
-      action(details::parse_number<T, details::chars_format::fixed>());
+      add_scan<Shape, T, details::chars_format::fixed>("a fixed-point number");
     } else if constexpr (is_one_of(Shape, 'g', 'G') &&
                          std::is_floating_point_v<T>) {
-      action(details::parse_number<T, details::chars_format::general>());
+      add_scan<Shape, T, details::chars_format::general>(
+          "a floating-point number");
     } else {
       static_assert(alignof(T) == 0, "No scan specification for T");
     }
@@ -1060,8 +1064,17 @@ public:
     if (num_args_max == 0) {
       if (!dry_run) {
         m_values.emplace_back(m_implicit_value);
-        for(auto &action: m_actions) {
-          std::visit([&](const auto &f) { f({}); }, action);
+        for (auto &action : m_actions) {
+          std::visit(
+              [&](const auto &f) {
+                if constexpr (std::is_same_v<std::decay_t<decltype(f)>,
+                                             ScanAction>) {
+                  f(*this, {});
+                } else {
+                  f({});
+                }
+              },
+              action);
         }
         if(m_actions.empty()){
           std::visit([&](const auto &f) { f({}); }, m_default_action);
@@ -1089,6 +1102,11 @@ public:
       struct ActionApply {
         void operator()(valued_action &f) {
           std::transform(first, last, std::back_inserter(self.m_values), f);
+        }
+
+        void operator()(const ScanAction &f) {
+          std::transform(first, last, std::back_inserter(self.m_values),
+                         [&](const auto &value) { return f(self, value); });
         }
 
         void operator()(void_action &f) {
@@ -1414,6 +1432,45 @@ private:
     bool operator!=(const NArgsRange &rhs) const { return !(*this == rhs); }
   };
 
+  // Resolve the name at consumption time: add_parents copies arguments, and
+  // the caller may have used any one of the registered aliases.
+  struct ScanAction {
+    std::any (*parse)(const std::string &);
+    const char *format;
+    char shape;
+
+    std::any operator()(const Argument &arg, const std::string &value) const {
+      auto diagnostic = [&](const char *kind, const char *reason) {
+        std::ostringstream message;
+        if (!arg.m_used_name.empty()) {
+          message << arg.m_used_name << ": ";
+        } else if (!arg.m_names.empty()) {
+          message << arg.m_names.front() << ": ";
+        }
+        message << kind << " '" << value << "'" << reason << format << " ('"
+                << shape << "')";
+        return message.str();
+      };
+
+      try {
+        return parse(value);
+      } catch (const std::invalid_argument &) {
+        throw std::invalid_argument(diagnostic("invalid value", ", expected "));
+      } catch (const std::range_error &) {
+        throw std::range_error(diagnostic("value", " out of range for "));
+      }
+    }
+  };
+
+  template <char Shape, class T, auto Param = 0>
+  void add_scan(const char *format) {
+    m_actions.emplace_back(ScanAction{
+        [](const std::string &value) -> std::any {
+          return details::parse_number<T, Param>{}(value);
+        },
+        format, Shape});
+  }
+
   void throw_nargs_range_validation_error() const {
     std::stringstream stream;
     if (!m_used_name.empty()) {
@@ -1667,7 +1724,7 @@ private:
   std::optional<std::vector<std::string>> m_choices{std::nullopt};
   using valued_action = std::function<std::any(const std::string &)>;
   using void_action = std::function<void(const std::string &)>;
-  std::vector<std::variant<valued_action, void_action>> m_actions;
+  std::vector<std::variant<valued_action, void_action, ScanAction>> m_actions;
   std::variant<valued_action, void_action> m_default_action{
     std::in_place_type<valued_action>,
     [](const std::string &value) { return value; }};
