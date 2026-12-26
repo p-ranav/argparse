@@ -272,6 +272,10 @@ TEST_CASE_TEMPLATE("Parse floating-point argument of general format" *
     program.parse_args({"test", "-n", "0"});
     REQUIRE(program.get<T>("-n") == 0.);
   }
+  SUBCASE("empty string is not allowed") {
+    REQUIRE_THROWS_AS(program.parse_args({"test", "-n", ""}),
+                      std::invalid_argument);
+  }
 
   SUBCASE("non-negative") {
     program.parse_args({"test", "-n", "3.14"});

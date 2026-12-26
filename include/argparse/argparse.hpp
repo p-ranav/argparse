@@ -381,6 +381,9 @@ inline const auto generic_strtod<long double> = ARGPARSE_CUSTOM_STRTOLD;
 } // namespace
 
 template <class T> inline auto do_strtod(std::string const &s) -> T {
+  if (s.empty()) {
+    throw std::invalid_argument{"pattern '" + s + "' not found"};
+  }
   if (isspace(static_cast<unsigned char>(s[0])) || s[0] == '+') {
     throw std::invalid_argument{"pattern '" + s + "' not found"};
   }
