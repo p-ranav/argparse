@@ -224,6 +224,21 @@ if (auto fn = program.present("-o")) {
 
 Similar to `get`, the `present` method also accepts a template argument.  But rather than returning `T`, `parser.present<T>(key)` returns `std::optional<T>`, so that when the user does not provide a value to this parameter, the return value compares equal to `std::nullopt`.
 
+`present` reads the value and defaults to `std::string`. If you use `scan`, pass the
+same type to `present`. For example, `present("--count")` would try to read an
+integer as a string and throw `std::bad_any_cast` when the option is supplied.
+
+```cpp
+program.add_argument("--count").scan<'i', int>();
+program.parse_args(argc, argv);
+
+if (auto count = program.present<int>("--count")) {
+    std::cout << *count << '\n'; // Also runs for --count 0.
+}
+```
+
+Use `program.is_used("--count")` if you only need to know whether the option was supplied.
+
 #### Deciding if the value was given by the user
 
 If you want to know whether the user supplied a value for an argument that has a ```.default_value```, check whether the argument ```.is_used()```.
