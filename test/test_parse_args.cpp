@@ -83,6 +83,23 @@ TEST_CASE("Parse a string argument without default value" *
   }
 }
 
+TEST_CASE("Read an optional scanned integer" * test_suite("parse_args")) {
+  argparse::ArgumentParser program("test");
+  program.add_argument("--count").scan<'i', int>();
+
+  WHEN("the argument is omitted") {
+    program.parse_args({"test"});
+    REQUIRE(program.present<int>("--count") == std::nullopt);
+    REQUIRE_FALSE(program.is_used("--count"));
+  }
+
+  WHEN("the value is zero") {
+    program.parse_args({"test", "--count", "0"});
+    REQUIRE(program.present<int>("--count") == 0);
+    REQUIRE(program.is_used("--count"));
+  }
+}
+
 TEST_CASE("Parse an int argument with value" * test_suite("parse_args")) {
   argparse::ArgumentParser program("test");
   program.add_argument("--count").scan<'i', int>();
