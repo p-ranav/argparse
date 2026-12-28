@@ -251,6 +251,12 @@ constexpr auto consume_hex_prefix(std::string_view s)
 
 template <class T, auto Param>
 inline auto do_from_chars(std::string_view s) -> T {
+  // A signed conversion would accept a minus after a stripped base prefix.
+  if constexpr (Param == radix_16 || Param == radix_2) {
+    if (!s.empty() && s.front() == '-') {
+      throw std::invalid_argument{"unexpected minus sign after base prefix"};
+    }
+  }
   T x{0};
   auto [first, last] = pointer_range(s);
   auto [ptr, ec] = std::from_chars(first, last, x, Param);
