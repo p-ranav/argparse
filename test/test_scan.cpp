@@ -178,6 +178,16 @@ TEST_CASE_TEMPLATE("Parse integer argument of any format" * test_suite("scan"),
                       std::runtime_error);
   }
 
+  SUBCASE("no minus sign after hexadecimal prefix") {
+    REQUIRE_THROWS_AS(program.parse_args({"test", "-n", "0x-1"}),
+                      std::invalid_argument);
+  }
+
+  SUBCASE("no minus sign after binary prefix") {
+    REQUIRE_THROWS_AS(program.parse_args({"test", "-n", "0b-1"}),
+                      std::invalid_argument);
+  }
+
   SUBCASE("decimal") {
     program.parse_args({"test", "-n", "98"});
     REQUIRE(program.get<T>("-n") == 98);
