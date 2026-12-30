@@ -994,6 +994,14 @@ When a help message is requested from a subparser, only the help for that partic
 
 Additionally, every parser has the `.is_subcommand_used("<command_name>")` and `.is_subcommand_used(subparser)` member functions to check if a subcommand was used. 
 
+The parent marks a subcommand as used before parsing its arguments. For example, to show the help for `git commit` when `git commit -m` is missing its message, replace `std::cerr << program;` in the `catch` block above with this line.
+
+```cpp
+std::cerr << (program.is_subcommand_used(commit_command) ? commit_command : program);
+```
+
+An unknown subcommand still gets the top-level help. If `commit` was selected, this prints its help even when a required parent option is missing.
+
 Sometimes there may be a need to hide part of the subcommands from the user
 by suppressing information about them in an help message. To do this,
 ```ArgumentParser``` contains the method ```.set_suppress(bool suppress)```:
