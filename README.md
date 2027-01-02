@@ -374,6 +374,29 @@ std::vector<int> intvar_multi_valued;
 program.add_argument("--intvar-multi-valued").nargs(2).store_into(intvar_multi_valued);
 ```
 
+To override a Boolean setting with `--opt=false` or `--opt true`, take a
+value instead of using `store_into(bool&)`. Keep the default in your
+application so that omitting the option preserves it and a bare `--opt`
+reports a missing value.
+
+```cpp
+bool opt = true;
+program.add_argument("-opt", "--opt")
+  .action([](const std::string& value) {
+    if (value == "true") return true;
+    if (value == "false") return false;
+    throw std::invalid_argument("expected true or false for --opt");
+  });
+
+program.parse_args(argc, argv);
+opt = program.present<bool>("--opt").value_or(opt);
+```
+
+With the default prefixes, use `-opt false` or `--opt=false`. For
+`-opt=false`, call `program.set_prefix_chars("-/")` before adding the
+argument. This also makes `/` an option prefix, so a path like `/tmp/file`
+can be interpreted as an option.
+
 ### Negative Numbers
 
 Optional arguments start with ```-```. Can ```argparse``` handle negative numbers? The answer is yes!
